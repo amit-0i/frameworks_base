@@ -10,4 +10,7 @@
 
      <!-- Charging info current divider, if needed -->
      <integer name="config_currentInfoDivider" translatable="false">1000</integer>
+
+     <!-- Charging info wattage divider (BatteryStatus reports microwatts) -->
+     <integer name="config_chargingWattageDivider" translatable="false">1000000</integer>
 </resources>

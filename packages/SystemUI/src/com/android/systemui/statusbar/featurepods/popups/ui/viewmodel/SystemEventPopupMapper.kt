@@ -118,6 +118,8 @@ constructor(
 
         val divider =
             context.resources.getInteger(R.integer.config_currentInfoDivider).coerceAtLeast(1)
+        val wattageDivider =
+            context.resources.getInteger(R.integer.config_chargingWattageDivider).coerceAtLeast(1)
         val locale = context.resources.configuration.locales[0]
         val voltage = intent.getIntExtra(BatteryManager.EXTRA_MAX_CHARGING_VOLTAGE, -1)
         return buildList {
@@ -145,7 +147,7 @@ constructor(
                             String.format(
                                 locale,
                                 "%.1f",
-                                status.maxChargingWattage / divider / 1000f,
+                                status.maxChargingWattage / wattageDivider.toFloat(),
                             ),
                         unit = "W",
                     )

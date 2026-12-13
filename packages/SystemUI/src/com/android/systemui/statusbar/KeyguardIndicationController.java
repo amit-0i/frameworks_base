@@ -256,6 +256,7 @@ public class KeyguardIndicationController {
     private boolean mFaceDetectionRunning;
 
     private int mCurrentDivider;
+    private int mWattageDivider;
 
     private boolean mHasDashCharger;
     private boolean mHasWarpCharger;
@@ -476,6 +477,8 @@ public class KeyguardIndicationController {
         mStatusBarStateListener.onDozingChanged(mStatusBarStateController.isDozing());
 
         mCurrentDivider = mContext.getResources().getInteger(R.integer.config_currentInfoDivider);
+        mWattageDivider = Math.max(1,
+                mContext.getResources().getInteger(R.integer.config_chargingWattageDivider));
     }
 
     @Nullable
@@ -740,7 +743,8 @@ public class KeyguardIndicationController {
         if (mBatteryPresent && (mPowerPluggedIn || mEnableBatteryDefender)) {
             String powerIndication = computePowerIndication();
             if (DEBUG_CHARGING_SPEED) {
-                powerIndication += ",  " + (mChargingWattage / mCurrentDivider) + " mW";
+                powerIndication += ",  " + String.format(Locale.US, "%.1f",
+                        mChargingWattage / (float) mWattageDivider * 1000f) + " mW";
             }
 
             mKeyguardLogger.logUpdateBatteryIndication(powerIndication, mPowerPluggedIn);
@@ -1487,7 +1491,7 @@ public class KeyguardIndicationController {
             }
             if (mChargingWattage > 0) {
                 chargingDetails.add(String.format(Locale.US, "%.1f",
-                        (mChargingWattage / (float) mCurrentDivider / 1000f)) + "W");
+                        (mChargingWattage / (float) mWattageDivider)) + "W");
             }
             if (mChargingVoltage > 0) {
                 chargingDetails.add(String.format(Locale.US, "%.1f",
