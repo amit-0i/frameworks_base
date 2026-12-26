@@ -260,28 +260,8 @@ internal fun rememberIslandColors(event: IslandEvent): IslandColorScheme {
 }
 
 @Composable
-internal fun rememberMediaColors(
-    event: IslandEvent.Media,
-    useAlbumArt: Boolean = false,
-): IslandColorScheme {
-    val albumColor = if (useAlbumArt) {
-        event.albumArt?.let { rememberPaletteColor(it, preferLight = true) }
-    } else null
-    val raw = albumColor ?: if (event.mediaColor != 0) Color(event.mediaColor) else PurpleAccent
-    if (useAlbumArt) {
-        val accent = ensureContrast(raw, isDark = true)
-        return IslandColorScheme(
-            accent = accent,
-            onAccent = chipContentColorOn(accent),
-            tonal = accent.copy(alpha = AlphaFaint),
-            surfaceTint = darkenColor(accent, keep = 0.25f),
-        )
-    }
-    return buildColorScheme(raw)
-}
-
-@Composable
-private fun buildColorScheme(raw: Color): IslandColorScheme {
+internal fun rememberMediaColors(event: IslandEvent.Media): IslandColorScheme {
+    val raw = if (event.mediaColor != 0) Color(event.mediaColor) else PurpleAccent
     val isDark = ColorUtils.calculateLuminance(
         MaterialTheme.colorScheme.surface.toArgb()
     ) < 0.5
@@ -324,8 +304,8 @@ internal fun chipAccentColorFor(event: IslandEvent): Color {
 }
 
 @Composable
-private fun rememberPaletteColor(drawable: Drawable, preferLight: Boolean = false): Color? {
-    val color by produceState<Color?>(null, drawable, preferLight) {
+private fun rememberPaletteColor(drawable: Drawable): Color? {
+    val color by produceState<Color?>(null, drawable) {
         value = null
         
         val bitmap = try {
@@ -335,17 +315,10 @@ private fun rememberPaletteColor(drawable: Drawable, preferLight: Boolean = fals
             withContext(Dispatchers.Default) {
                 try {
                     val palette = Palette.from(it).generate()
-                    val swatch = if (preferLight) {
-                        palette.lightVibrantSwatch
-                            ?: palette.vibrantSwatch
-                            ?: palette.lightMutedSwatch
-                            ?: palette.dominantSwatch
-                    } else {
-                        palette.darkVibrantSwatch
-                            ?: palette.vibrantSwatch
-                            ?: palette.darkMutedSwatch
-                            ?: palette.dominantSwatch
-                    }
+                    val swatch = palette.darkVibrantSwatch
+                        ?: palette.vibrantSwatch
+                        ?: palette.darkMutedSwatch
+                        ?: palette.dominantSwatch
                     swatch?.let { s -> Color(s.rgb) }
                 } catch (_: Exception) {
                     null

@@ -64,6 +64,7 @@ constructor(
     private val waveShaders = arrayOfNulls<Shader>(3)
     private var accent = context.getColor(android.R.color.system_accent1_400)
     private var artworkColors: List<Int> = emptyList()
+    private var paletteColors: List<Int>? = null
     private var gradientColors = intArrayOf(accent, accent, accent, accent)
     private var shaderLeft = Float.NaN
     private var shaderRight = Float.NaN
@@ -106,6 +107,12 @@ constructor(
         if (trackPaint.color == trackColor) return
         trackPaint.color = trackColor
         invalidate()
+    }
+
+    fun setPaletteColors(colors: List<Int>?) {
+        if (paletteColors == colors) return
+        paletteColors = colors
+        updateColors()
     }
 
     fun setPlaybackState(isPlaying: Boolean, animate: Boolean = true) {
@@ -201,9 +208,10 @@ constructor(
         val tertiary =
             artworkColors.getOrNull(2) ?: ColorUtils.blendARGB(primary, Color.WHITE, 0.25f)
         gradientColors =
-            intArrayOf(accent, ColorUtils.blendARGB(primary, accent, 0.15f), secondary, tertiary)
-                .map { vibrantColor(it) }
-                .toIntArray()
+            paletteColors?.takeIf { it.size >= 2 }?.toIntArray()
+                ?: intArrayOf(accent, ColorUtils.blendARGB(primary, accent, 0.15f), secondary, tertiary)
+                    .map { vibrantColor(it) }
+                    .toIntArray()
         shaderLeft = Float.NaN
         invalidate()
     }

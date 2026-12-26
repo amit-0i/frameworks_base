@@ -64,12 +64,14 @@ internal fun AndroidMediaSeekBar(
     modifier: Modifier = Modifier,
     isScrubbing: Boolean = false,
     animationsAllowed: Boolean = true,
+    effectColors: List<Color>? = null,
 ) {
     val currentOnScrubChange by rememberUpdatedState(onScrubChange)
     val currentOnScrubFinished by rememberUpdatedState(onScrubFinished)
     val tint = remember(color) { ColorStateList.valueOf(color.toArgb()) }
     val backgroundTint =
         remember(backgroundColor) { ColorStateList.valueOf(backgroundColor.toArgb()) }
+    val effectArgb = remember(effectColors) { effectColors?.map { it.toArgb() } }
 
     key(style) {
         var isTrackingTouch by remember { mutableStateOf(false) }
@@ -205,12 +207,15 @@ internal fun AndroidMediaSeekBar(
                 }
                 (seekBar as? GradientWaveSeekBar)?.apply {
                     if (artworkChanged) setArtwork(artwork)
+                    setPaletteColors(effectArgb)
+                    if (effectArgb != null) setTrackColor(backgroundTint.defaultColor)
                     this.isScrubbing = scrubbing
                     setPlaybackState(isPlaying, animate = animationsAllowed)
                 }
                 (seekBar as? GlowingSeekBar)?.apply {
                     setBarColor(tint.defaultColor)
                     if (artworkChanged) setArtwork(artwork)
+                    setPaletteColors(effectArgb)
                     this.isScrubbing = scrubbing
                     setPlaybackState(isPlaying, animate = animationsAllowed)
                 }

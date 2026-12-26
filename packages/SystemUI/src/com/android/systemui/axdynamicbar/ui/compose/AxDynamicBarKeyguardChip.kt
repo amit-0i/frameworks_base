@@ -726,6 +726,7 @@ private fun KeyguardChipBody(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (event is IslandEvent.Media) {
+                val mediaColors = rememberKeyguardMediaColors(event.albumArt)
                 AnimatedContent(
                     targetState = event.albumArt,
                     transitionSpec = {
@@ -800,7 +801,7 @@ private fun KeyguardChipBody(
                     },
                     modifier = Modifier.size(MusicPlayPauseSize),
                     shape = CircleShape,
-                    color = lerp(accent, contentColor, AlphaSubtle).copy(alpha = 0.4f),
+                    color = mediaColors.primary,
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(MusicPlayPauseSize)) {
                         Icon(
@@ -809,7 +810,7 @@ private fun KeyguardChipBody(
                                 if (event.isPlaying) R.string.ax_dynamic_bar_pause
                                 else R.string.ax_dynamic_bar_play,
                             ),
-                            tint = contentColor,
+                            tint = mediaColors.onPrimary,
                             modifier = Modifier.size(MusicPlayPauseIconSize),
                         )
                     }

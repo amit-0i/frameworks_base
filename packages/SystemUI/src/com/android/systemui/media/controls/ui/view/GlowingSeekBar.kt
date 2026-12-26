@@ -77,6 +77,7 @@ constructor(
     private var accent = context.getColor(android.R.color.system_accent1_400)
     private var fallbackColor: Int? = null
     private var artworkColors: ArtworkColors? = null
+    private var paletteColors: List<Int>? = null
     private var resolvedColors: ArtworkColors? = null
     private var artwork: Drawable? = null
     @Volatile private var artworkGeneration = 0
@@ -119,6 +120,12 @@ constructor(
         updateColors()
     }
 
+    fun setPaletteColors(colors: List<Int>?) {
+        if (paletteColors == colors) return
+        paletteColors = colors
+        updateColors()
+    }
+
     fun setArtwork(drawable: Drawable?) {
         if (artwork === drawable) return
         artwork = drawable
@@ -151,7 +158,15 @@ constructor(
 
     private fun updateColors() {
         val colors =
-            artworkColors
+            paletteColors
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { palette ->
+                    ArtworkColors(
+                        waves = List(waveGradients.size) { palette[it % palette.size] },
+                        accent = palette.first(),
+                    )
+                }
+                ?: artworkColors
                 ?: run {
                     val hsl = FloatArray(3)
                     val fallback = fallbackColor ?: accent

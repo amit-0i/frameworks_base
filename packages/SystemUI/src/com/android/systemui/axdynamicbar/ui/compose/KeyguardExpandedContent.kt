@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.AvTimer
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -272,7 +273,7 @@ private fun KeyguardMediaPanel(
     seekBarStyle: MediaSeekBarStyle,
     modifier: Modifier,
 ) {
-    val colors = rememberMediaColors(event, useAlbumArt = true)
+    val colors = rememberKeyguardMediaColors(event.albumArt)
     val motionScheme = MaterialTheme.motionScheme
 
     BoxWithConstraints(
@@ -283,8 +284,8 @@ private fun KeyguardMediaPanel(
             .padding(horizontal = SpaceSection, vertical = SpaceLg)
             .heightIn(max = KeyguardMediaMaxHeight)
             .clip(ShapeXl)
-            .background(CardBg)
-            .border(1.dp, CardBorderBrush, ShapeXl)
+            .background(colors.surface)
+            .border(1.dp, colors.outlineVariant, ShapeXl)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -315,33 +316,19 @@ private fun KeyguardMediaPanel(
                             .blur(32.dp),
                         contentScale = ContentScale.Crop,
                     )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(Brush.verticalGradient(listOf(colors.tonal, CardBg)))
-                    )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.30f),
-                                0.45f to Color.Black.copy(alpha = 0.55f),
-                                1f to Color.Black.copy(alpha = 0.88f),
-                            )
-                        )
-                )
-
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(colors.accent.copy(alpha = 0.08f))
-                )
             }
         }
+
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to colors.surface.copy(alpha = 0.42f),
+                    0.40f to colors.surface.copy(alpha = 0.88f),
+                    1f to colors.surface,
+                )
+            )
+        )
 
         Column(
             modifier = Modifier
@@ -377,13 +364,13 @@ private fun KeyguardMediaPanel(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(ShapeLg)
-                                .background(colors.tonal),
+                                .background(colors.secondaryContainer),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 Icons.Filled.MusicNote,
                                 null,
-                                tint = colors.accent.copy(alpha = AlphaDisabled),
+                                tint = colors.onSecondaryContainer,
                                 modifier = Modifier.size(SpacePanelLarge),
                             )
                         }
@@ -409,7 +396,7 @@ private fun KeyguardMediaPanel(
                 ) { title ->
                     Text(
                         title,
-                        color = Color.White,
+                        color = colors.onSurface,
                         style = if (compact) MaterialTheme.typography.titleMedium
                             else MaterialTheme.typography.titleLarge,
                         textAlign = TextAlign.Center,
@@ -431,7 +418,7 @@ private fun KeyguardMediaPanel(
                     ) { artist ->
                         Text(
                             artist,
-                            color = Color.White.copy(alpha = AlphaSecondary),
+                            color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
@@ -445,9 +432,9 @@ private fun KeyguardMediaPanel(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, CardBorderBrush, ShapeCard),
+                        .border(1.dp, colors.outlineVariant, ShapeCard),
                     shape = ShapeCard,
-                    color = Color.Black.copy(alpha = 0.22f),
+                    color = colors.surfaceContainerHigh,
                 ) {
                     Column(
                         modifier = Modifier
@@ -470,19 +457,19 @@ private fun KeyguardMediaPanel(
                                         bitmap = icon.toScaledBitmap(SizeIconSm),
                                         contentDescription = null,
                                         modifier = Modifier.size(SizeIconSm).clip(ShapeXs),
-                                        colorFilter = ColorFilter.tint(colors.accent),
+                                        colorFilter = ColorFilter.tint(colors.onSurfaceVariant),
                                     )
                                 } ?: Icon(
                                     Icons.Filled.MusicNote,
                                     null,
-                                    tint = colors.accent,
+                                    tint = colors.onSurfaceVariant,
                                     modifier = Modifier.size(SizeIconSm),
                                 )
                                 Text(
                                     event.outputDeviceName.ifBlank {
                                         stringResource(R.string.ax_dynamic_bar_now_playing)
                                     },
-                                    color = colors.accent,
+                                    color = colors.onSurfaceVariant,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -495,7 +482,7 @@ private fun KeyguardMediaPanel(
                                     interactor.collapseIsland()
                                 },
                                 shape = ShapeChip,
-                                color = colors.accent.copy(alpha = AlphaSubtle),
+                                color = colors.secondaryContainer,
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = SpaceLg, vertical = SpaceSm),
@@ -505,7 +492,7 @@ private fun KeyguardMediaPanel(
                                     Icon(
                                         Icons.Filled.VolumeUp,
                                         stringResource(R.string.ax_dynamic_bar_output),
-                                        tint = colors.accent,
+                                        tint = colors.onSecondaryContainer,
                                         modifier = Modifier.size(SizeIconSm),
                                     )
                                 }
@@ -543,12 +530,16 @@ private fun KeyguardMediaPanel(
                             ) {
                                 val ca = event.customActions.firstOrNull()
                                 if (ca != null) {
-                                    CustomActionIcon(ca, tint = colors.accent, modifier = Modifier.size(SizeIconMd))
+                                    CustomActionIcon(
+                                        ca,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(SizeIconMd),
+                                    )
                                 } else {
                                     Icon(
                                         Icons.Filled.Shuffle,
                                         stringResource(R.string.ax_dynamic_bar_shuffle),
-                                        tint = colors.accent.copy(alpha = AlphaDisabled),
+                                        tint = colors.onSurfaceVariant.copy(alpha = AlphaDisabled),
                                         modifier = Modifier.size(SizeIconMd),
                                     )
                                 }
@@ -567,7 +558,7 @@ private fun KeyguardMediaPanel(
                                 Icon(
                                     Icons.Filled.SkipPrevious,
                                     stringResource(R.string.ax_dynamic_bar_previous),
-                                    tint = colors.accent,
+                                    tint = colors.onSurfaceVariant,
                                     modifier = Modifier.size(SizeIconMd),
                                 )
                             }
@@ -581,7 +572,7 @@ private fun KeyguardMediaPanel(
                                     .size(SizeButtonLg)
                                     .squishAnimation(playPauseToggleCount),
                                 shape = CircleShape,
-                                color = colors.accent,
+                                color = colors.primary,
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -599,7 +590,7 @@ private fun KeyguardMediaPanel(
                                             if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                             if (playing) stringResource(R.string.ax_dynamic_bar_pause)
                                             else stringResource(R.string.ax_dynamic_bar_play),
-                                            tint = colors.onAccent,
+                                            tint = colors.onPrimary,
                                             modifier = Modifier.size(SizeIconMd),
                                         )
                                     }
@@ -619,7 +610,7 @@ private fun KeyguardMediaPanel(
                                 Icon(
                                     Icons.Filled.SkipNext,
                                     stringResource(R.string.ax_dynamic_bar_next),
-                                    tint = colors.accent,
+                                    tint = colors.onSurfaceVariant,
                                     modifier = Modifier.size(SizeIconMd),
                                 )
                             }
@@ -638,12 +629,16 @@ private fun KeyguardMediaPanel(
                             ) {
                                 val ca = event.customActions.getOrNull(1)
                                 if (ca != null) {
-                                    CustomActionIcon(ca, tint = colors.accent, modifier = Modifier.size(SizeIconMd))
+                                    CustomActionIcon(
+                                        ca,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(SizeIconMd),
+                                    )
                                 } else {
                                     Icon(
                                         Icons.Filled.Shuffle,
                                         stringResource(R.string.ax_dynamic_bar_shuffle),
-                                        tint = colors.accent.copy(alpha = AlphaDisabled),
+                                        tint = colors.onSurfaceVariant.copy(alpha = AlphaDisabled),
                                         modifier = Modifier.size(SizeIconMd),
                                     )
                                 }
@@ -661,7 +656,7 @@ private fun KeyguardMediaSeekBar(
     event: IslandEvent.Media,
     interactor: IslandActions,
     style: MediaSeekBarStyle,
-    colors: IslandColorScheme,
+    colors: ColorScheme,
 ) {
     val duration = event.duration
     key(event.owner, event.track, event.artist, duration, style) {
@@ -670,6 +665,9 @@ private fun KeyguardMediaSeekBar(
         val position = scrubProgress?.let { (it * duration).roundToLong() } ?: event.position
         val elapsed = formatElapsedTime(position)
         val total = formatElapsedTime(duration)
+        val effectColors = remember(colors.primary, colors.secondary, colors.tertiary) {
+            listOf(colors.primary, colors.secondary, colors.tertiary)
+        }
 
         AndroidMediaSeekBar(
             progress = progress,
@@ -682,7 +680,7 @@ private fun KeyguardMediaSeekBar(
                 scrubProgress = null
             },
             style = style,
-            artwork = event.albumArt,
+            artwork = null,
             isPlaying = event.isPlaying,
             enabled = true,
             contentDescription = stringResource(
@@ -690,8 +688,9 @@ private fun KeyguardMediaSeekBar(
                 elapsed,
                 total,
             ),
-            color = colors.accent,
-            backgroundColor = colors.accent.copy(alpha = AlphaTrack),
+            color = colors.primary,
+            backgroundColor = colors.outline,
+            effectColors = effectColors,
             modifier = Modifier.fillMaxWidth().height(mediaSeekBarHeight(style, dense = true)),
         )
 
@@ -701,8 +700,8 @@ private fun KeyguardMediaSeekBar(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(elapsed, color = Color.White.copy(alpha = AlphaSecondary), style = MaterialTheme.typography.labelSmall)
-                Text(total, color = Color.White.copy(alpha = AlphaSecondary), style = MaterialTheme.typography.labelSmall)
+                Text(elapsed, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(total, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
