@@ -15,24 +15,26 @@
  */
 package com.android.systemui.nowplaying
 
-import com.android.systemui.statusbar.phone.LyricsFetcher
-
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.view.animation.DecelerateInterpolator
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.Log
+import android.util.LruCache
+import android.view.animation.AnimationUtils
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
@@ -40,6 +42,9 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.isVisible
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.phone.LyricsFetcher
+import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 class NowPlayingView(context: Context) : FrameLayout(context) {
@@ -54,6 +59,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         private const val MARQUEE_GAP_MULTIPLIER = 3f
         private const val MAX_WIDTH_RATIO = 0.55f
         private const val NEARBY_LYRIC_OPACITY = 0.72f
+        private const val LYRIC_TRANSITION_MS = 300L
     }
 
     private val trackPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -68,9 +74,17 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         textAlign = Paint.Align.LEFT
     }
 
-    private val lyricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val lyricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
+
+    private val lyricNotePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val lyricNoteBounds = RectF()
+    private val ellipsizedLyrics = LruCache<String, CharSequence>(16)
+    private val lyricInterpolator = AnimationUtils.loadInterpolator(
+        context,
+        android.R.interpolator.fast_out_slow_in,
+    )
 
     private var activeLyricColor = Color.WHITE
     private var nearbyLyricColor = Color.WHITE
@@ -114,6 +128,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
     internal fun setLyricColors(active: Int, nearby: Int) {
         activeLyricColor = active
         nearbyLyricColor = nearby
+        lyricNotePaint.colorFilter = PorterDuffColorFilter(active, PorterDuff.Mode.SRC_IN)
         val shadow = if (ColorUtils.calculateLuminance(active) >= 0.18) Color.BLACK else Color.WHITE
         lyricPaint.setShadowLayer(1.5f * resources.displayMetrics.density, 0f, 0f, shadow)
         invalidate()
@@ -147,46 +162,82 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
 
     var lyricsMode: Boolean = false
         set(value) {
+            if (field == value) return
             field = value
+            cancelLyricAnimation()
+            settleLyrics()
             resetMarquee()
             invalidate()
         }
 
+    private data class LyricViewport(
+        val lines: List<LyricsFetcher.LyricLine>,
+        val position: Float,
+    )
+
     private var lyricLines: List<LyricsFetcher.LyricLine> = emptyList()
     private var lyricIndex = -1
-    private val currentLyric get() = lyricLines.getOrNull(lyricIndex)?.text.orEmpty()
+    private var lyricPosition = -1f
+    private var outgoingLyrics: LyricViewport? = null
+    private var lyricFade = 1f
     private var lyricLineAnimator: ValueAnimator? = null
-    private var lyricAnimProgress = 1f
 
-    fun setLyricPosition(lines: List<LyricsFetcher.LyricLine>, index: Int, advance: Boolean) {
-        val animate = advance && lines === lyricLines && index == lyricIndex + 1 &&
-            lyricsMode && isShown
-        lyricLineAnimator?.cancel()
-        if (index >= 0 && currentLyric.isEmpty()) resetMarquee()
+    fun setLyricPosition(lines: List<LyricsFetcher.LyricLine>, index: Int) {
+        val sameTimeline = lines === lyricLines
+        if (index == lyricIndex && (sameTimeline || index < 0)) {
+            lyricLines = lines
+            return
+        }
+
+        val previous = LyricViewport(lyricLines, lyricPosition)
+        val scroll = sameTimeline && abs(index - lyricIndex) == 1
         lyricLines = lines
         lyricIndex = index
-        lyricAnimProgress = 1f
-        if (animate) startLyricLineAnimation()
+        cancelLyricAnimation()
+
+        if (lyricsMode && showing && isShown && ValueAnimator.areAnimatorsEnabled()) {
+            val target = index.toFloat()
+            if (!scroll) {
+                outgoingLyrics = previous
+                lyricPosition = target
+                lyricFade = 0f
+            }
+            val startPosition = lyricPosition
+            val startFade = lyricFade
+            lyricLineAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = LYRIC_TRANSITION_MS
+                interpolator = lyricInterpolator
+                addUpdateListener {
+                    val progress = it.animatedFraction
+                    lyricPosition = startPosition + (target - startPosition) * progress
+                    lyricFade = startFade + (1f - startFade) * progress
+                    invalidate()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        lyricLineAnimator = null
+                        settleLyrics()
+                        invalidate()
+                    }
+                })
+            }
+            lyricLineAnimator?.start()
+        } else {
+            settleLyrics()
+        }
         invalidate()
     }
 
-    private fun startLyricLineAnimation() {
-        lyricAnimProgress = 0f
-        lyricLineAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 260
-            interpolator = DecelerateInterpolator()
-            addUpdateListener {
-                lyricAnimProgress = it.animatedValue as Float
-                invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    lyricAnimProgress = 1f
-                    lyricLineAnimator = null
-                }
-            })
-            start()
-        }
+    private fun cancelLyricAnimation() {
+        lyricLineAnimator?.removeAllListeners()
+        lyricLineAnimator?.cancel()
+        lyricLineAnimator = null
+    }
+
+    private fun settleLyrics() {
+        lyricPosition = lyricIndex.toFloat()
+        outgoingLyrics = null
+        lyricFade = 1f
     }
 
     var appPackageName: String = ""
@@ -259,7 +310,6 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         trackPaint.textSize = 14f * density
         artistPaint.textSize = 12f * density
         compactPaint.textSize = 14f * density
-        lyricPaint.textSize = 14f * density * 0.72f
         textColor = 0xFFFFFFFF.toInt()
         updateFontFamily()
         updateIconSize()
@@ -435,6 +485,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         resetMarquee()
         cachedWidth = w
         cachedMaxWidth = w * MAX_WIDTH_RATIO
+        ellipsizedLyrics.evictAll()
     }
 
     fun contentCenterOnScreen(): android.graphics.PointF {
@@ -475,9 +526,9 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         fadeAnimator = null
         stopMarquee()
 
-        lyricLineAnimator?.cancel()
-        lyricLineAnimator = null
-        
+        cancelLyricAnimation()
+        settleLyrics()
+
         mainHandler.removeCallbacksAndMessages(null)
         
         appIconBitmap?.recycle()
@@ -498,16 +549,13 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
 
         if (cachedWidth != width) {
             resetMarquee()
-        cachedWidth = width
+            cachedWidth = width
             cachedMaxWidth = width * MAX_WIDTH_RATIO
+            ellipsizedLyrics.evictAll()
         }
 
-        if (lyricsMode && currentLyric.isNotEmpty()) {
-            val gap = trackPaint.textSize * 1.12f
-            val top = gap - trackPaint.ascent()
-            val bottom = height - gap - trackPaint.descent()
-            val baseline = if (bottom >= top) yPosition.coerceIn(top, bottom) else height / 2f
-            drawLyricsStyle(canvas, centerX, baseline, cachedMaxWidth)
+        if (lyricsMode) {
+            drawLyricsStyle(canvas, centerX, lyricBaseline(), cachedMaxWidth)
         } else if (useCompactStyle) {
             drawCompactStyleWithMarquee(canvas, centerX, yPosition, cachedMaxWidth)
         } else {
@@ -515,31 +563,91 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun hasDisplayContent(): Boolean =
-        if (lyricsMode) currentLyric.isNotEmpty() || trackTitle.isNotEmpty() else trackTitle.isNotEmpty()
+    private fun lyricBaseline(): Float {
+        val gap = trackPaint.textSize * 1.12f
+        val top = gap - trackPaint.ascent()
+        val bottom = height - gap - trackPaint.descent()
+        return if (bottom >= top) (height * verticalPosition).coerceIn(top, bottom) else height / 2f
+    }
+
+    private fun hasDisplayContent(): Boolean = trackTitle.isNotEmpty() ||
+        (lyricsMode && !lyricLines.getOrNull(lyricIndex)?.text.isNullOrBlank())
 
     private fun drawLyricsStyle(canvas: Canvas, centerX: Float, yPosition: Float, maxWidth: Float) {
         val mainSize = trackPaint.textSize
         val gap = mainSize * 1.12f
-        val paint = lyricPaint
-        for (offset in -2..1) {
-            val line = lyricLines.getOrNull(lyricIndex + offset)?.text ?: continue
-            val row = offset + 1f - lyricAnimProgress
-            val distance = kotlin.math.abs(row)
-            val emphasis = (1f - distance).coerceIn(0f, 1f)
-            val opacity = (2f - distance).coerceIn(0f, 1f)
-            if (opacity == 0f) continue
-            paint.textSize = mainSize * (0.72f + 0.28f * emphasis)
-            paint.color = ColorUtils.blendARGB(nearbyLyricColor, activeLyricColor, emphasis)
-            val lineOpacity = NEARBY_LYRIC_OPACITY + (1f - NEARBY_LYRIC_OPACITY) * emphasis
-            paint.alpha = (paint.alpha * lineOpacity * opacity).roundToInt()
-            val text = TextUtils.ellipsize(line, paint, maxWidth, TextUtils.TruncateAt.END)
-            canvas.drawText(text, 0, text.length, centerX, yPosition + row * gap, paint)
+        lyricPaint.textSize = mainSize
+
+        val outgoingNoteOpacity = outgoingLyrics?.let {
+            drawLyricRows(canvas, centerX, yPosition, maxWidth, gap, it.lines, it.position, 1f - lyricFade)
+        } ?: 0f
+        val noteOpacity = outgoingNoteOpacity +
+            drawLyricRows(canvas, centerX, yPosition, maxWidth, gap, lyricLines, lyricPosition, lyricFade)
+        if (noteOpacity > 0f) {
+            defaultIconBitmap?.let { icon ->
+                val centerY = yPosition + (lyricPaint.ascent() + lyricPaint.descent()) / 2f
+                val halfSize = mainSize * 0.6f
+                lyricNoteBounds.set(
+                    centerX - halfSize, centerY - halfSize, centerX + halfSize, centerY + halfSize,
+                )
+                lyricNotePaint.alpha = (255f * noteOpacity.coerceAtMost(1f)).roundToInt()
+                canvas.drawBitmap(icon, null, lyricNoteBounds, lyricNotePaint)
+            }
         }
+
         contentLeft = centerX - maxWidth / 2f
         contentRight = centerX + maxWidth / 2f
         contentTop = yPosition - gap - mainSize
         contentBottom = yPosition + gap + mainSize * 0.3f
+    }
+
+    // A gap keeps the same baseline and fades to a note as the previous line leaves.
+    private fun drawLyricRows(
+        canvas: Canvas,
+        centerX: Float,
+        baseline: Float,
+        maxWidth: Float,
+        gap: Float,
+        lines: List<LyricsFetcher.LyricLine>,
+        position: Float,
+        layerOpacity: Float,
+    ): Float {
+        val firstIndex = floor(position).toInt()
+        val fraction = position - firstIndex
+        val firstHasText = !lines.getOrNull(firstIndex)?.text.isNullOrBlank()
+        val nextHasText = !lines.getOrNull(firstIndex + 1)?.text.isNullOrBlank()
+        val textOpacity = when {
+            firstHasText && nextHasText -> 1f
+            firstHasText -> 1f - fraction
+            nextHasText -> fraction
+            else -> 0f
+        }
+        if (textOpacity > 0f && layerOpacity > 0f) {
+            for (index in firstIndex - 1..firstIndex + 2) {
+                val line = lines.getOrNull(index)?.text?.takeUnless { it.isBlank() } ?: continue
+                val row = index - position
+                val distance = abs(row)
+                val emphasis = (1f - distance).coerceIn(0f, 1f)
+                val opacity = (2f - distance).coerceIn(0f, 1f) * textOpacity * layerOpacity
+                if (opacity == 0f) continue
+
+                // Keep truncation stable while type is scaling between rows.
+                val text = ellipsizedLyrics[line] ?: TextUtils.ellipsize(
+                    line, lyricPaint, maxWidth, TextUtils.TruncateAt.END,
+                ).also { ellipsizedLyrics.put(line, it) }
+                lyricPaint.color = ColorUtils.blendARGB(nearbyLyricColor, activeLyricColor, emphasis)
+                val lineOpacity = NEARBY_LYRIC_OPACITY + (1f - NEARBY_LYRIC_OPACITY) * emphasis
+                lyricPaint.alpha = (lyricPaint.alpha * lineOpacity * opacity).roundToInt()
+
+                val y = baseline + row * gap
+                val scale = 0.72f + 0.28f * emphasis
+                canvas.save()
+                canvas.scale(scale, scale, centerX, y)
+                canvas.drawText(text, 0, text.length, centerX, y, lyricPaint)
+                canvas.restore()
+            }
+        }
+        return (1f - textOpacity) * layerOpacity
     }
 
     private fun drawCompactStyleWithMarquee(canvas: Canvas, centerX: Float, yPosition: Float, maxWidth: Float) {
@@ -692,7 +800,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         trackPaint.textSize = trackSize * density
         artistPaint.textSize = artistSize * density
         compactPaint.textSize = trackSize * density
-        lyricPaint.textSize = trackSize * density * 0.72f
+        ellipsizedLyrics.evictAll()
         resetMarquee()
         invalidate()
     }
