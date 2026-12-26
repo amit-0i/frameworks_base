@@ -28,6 +28,7 @@ import android.widget.FrameLayout
 import com.android.settingslib.Utils
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarKeyguardExpansion
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.media.MediaSessionManager as SystemUIMediaSessionManager
 import com.android.systemui.media.controls.shared.artworkColorSchemeFromSeed
 import com.android.systemui.media.controls.shared.extractArtworkColorScheme
@@ -35,6 +36,7 @@ import com.android.systemui.res.R
 import com.android.systemui.statusbar.phone.LyricsFetcher
 import com.android.systemui.util.ScrimUtils
 import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme
+import java.util.concurrent.Executor
 import javax.inject.Inject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -45,9 +47,10 @@ class NowPlayingViewController
 constructor(
     private val context: Context,
     private val keyguardExpansion: AxDynamicBarKeyguardExpansion,
+    @Background samplingExecutor: Executor,
 ) : ScrimUtils.ScrimEventListener {
 
-    private val nowPlayingView = NowPlayingView(context)
+    private val nowPlayingView = NowPlayingView(context, samplingExecutor)
         .apply { id = R.id.now_playing_view }
     private val settingsRepo = NowPlayingSettingsRepository(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -533,6 +536,7 @@ constructor(
 
     override fun onDozingChanged(dozing: Boolean) {
         isDozing = dozing
+        nowPlayingView.setLyricDozing(dozing)
         updateState()
     }
 

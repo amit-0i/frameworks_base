@@ -26,6 +26,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
@@ -34,6 +35,8 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.Log
 import android.util.LruCache
+import android.view.Display
+import android.view.View
 import android.view.animation.AnimationUtils
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
@@ -43,11 +46,17 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.isVisible
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.phone.LyricsFetcher
+import com.android.wm.shell.shared.handles.RegionSamplingHelper
+import com.google.ux.material.libmonet.hct.Hct
+import java.util.concurrent.Executor
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-class NowPlayingView(context: Context) : FrameLayout(context) {
+class NowPlayingView(
+    context: Context,
+    private val samplingExecutor: Executor,
+) : FrameLayout(context) {
 
     companion object {
         private const val TAG = "NowPlayingView"
@@ -58,7 +67,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         private const val MARQUEE_DELAY_MS = 1500L
         private const val MARQUEE_GAP_MULTIPLIER = 3f
         private const val MAX_WIDTH_RATIO = 0.55f
-        private const val NEARBY_LYRIC_OPACITY = 0.72f
+        private const val NEARBY_LYRIC_OPACITY = 0.88f
         private const val LYRIC_TRANSITION_MS = 300L
     }
 
@@ -88,6 +97,14 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
 
     private var activeLyricColor = Color.WHITE
     private var nearbyLyricColor = Color.WHITE
+    private var requestedLyricColor = Color.WHITE
+    private var requestedNearbyLyricColor = Color.WHITE
+    private var lyricBackgroundIsDark = true
+    private var lyricDozing = false
+    private var lyricVisible = false
+    private var lyricRegionSampler: RegionSamplingHelper? = null
+    private var samplingLyrics = false
+    private val lyricScreenLocation = IntArray(2)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var marqueeStartRunnable: Runnable? = null
@@ -126,17 +143,87 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         }
 
     internal fun setLyricColors(active: Int, nearby: Int) {
-        activeLyricColor = active
-        nearbyLyricColor = nearby
-        lyricNotePaint.colorFilter = PorterDuffColorFilter(active, PorterDuff.Mode.SRC_IN)
-        val shadow = if (ColorUtils.calculateLuminance(active) >= 0.18) Color.BLACK else Color.WHITE
+        requestedLyricColor = active
+        requestedNearbyLyricColor = nearby
+        updateLyricColors()
+    }
+
+    internal fun setLyricDozing(dozing: Boolean) {
+        if (lyricDozing == dozing) return
+        lyricDozing = dozing
+        updateLyricColors()
+        updateLyricSampling()
+    }
+
+    private fun updateLyricColors() {
+        val darkBackground = lyricDozing || lyricBackgroundIsDark
+        activeLyricColor = lyricTone(requestedLyricColor, darkBackground, 92.0, 15.0)
+        nearbyLyricColor = lyricTone(requestedNearbyLyricColor, darkBackground, 86.0, 24.0)
+        lyricNotePaint.colorFilter = PorterDuffColorFilter(activeLyricColor, PorterDuff.Mode.SRC_IN)
+        val shadow = if (darkBackground) Color.BLACK else Color.WHITE
         lyricPaint.setShadowLayer(1.5f * resources.displayMetrics.density, 0f, 0f, shadow)
         invalidate()
+    }
+
+    // Adjust tone while retaining the hue selected by the artwork, theme, or color picker.
+    private fun lyricTone(
+        color: Int,
+        darkBackground: Boolean,
+        lightTone: Double,
+        darkTone: Double,
+    ): Int {
+        val hct = Hct.fromInt(color)
+        val tone = if (darkBackground) maxOf(hct.tone, lightTone) else minOf(hct.tone, darkTone)
+        if (tone == hct.tone) return color
+        val chroma = if (hct.chroma < 5.0) 0.0 else hct.chroma
+        return ColorUtils.setAlphaComponent(Hct.from(hct.hue, chroma, tone).toInt(), Color.alpha(color))
+    }
+
+    private fun updateLyricSampling() {
+        val shouldSample =
+            lyricsMode && lyricVisible && !lyricDozing && isAttachedToWindow &&
+                display?.displayId == Display.DEFAULT_DISPLAY
+        if (shouldSample == samplingLyrics) return
+        samplingLyrics = shouldSample
+        if (shouldSample) {
+            val sampler = lyricRegionSampler ?: RegionSamplingHelper(
+                this,
+                object : RegionSamplingHelper.SamplingCallback {
+                    override fun onRegionDarknessChanged(isRegionDark: Boolean) {
+                        if (!samplingLyrics || lyricBackgroundIsDark == isRegionDark) return
+                        lyricBackgroundIsDark = isRegionDark
+                        updateLyricColors()
+                    }
+
+                    override fun getSampledRegion(sampledView: View): Rect = lyricSamplingBounds()
+                },
+                context.mainExecutor,
+                samplingExecutor,
+            ).also { lyricRegionSampler = it }
+            sampler.setWindowVisible(true)
+            sampler.start(lyricSamplingBounds())
+        } else {
+            lyricRegionSampler?.stop()
+        }
+    }
+
+    private fun lyricSamplingBounds(): Rect {
+        getLocationOnScreen(lyricScreenLocation)
+        val baseline = lyricBaseline()
+        val textSize = trackPaint.textSize
+        val gap = textSize * 1.12f
+        val horizontalInset = (width * (1f - MAX_WIDTH_RATIO) / 2f).roundToInt()
+        val top = (baseline - gap + trackPaint.ascent()).roundToInt().coerceIn(0, height)
+        val bottom = (baseline + gap + trackPaint.descent()).roundToInt().coerceIn(0, height)
+        return Rect(horizontalInset, top, width - horizontalInset, bottom).apply {
+            offset(lyricScreenLocation[0], lyricScreenLocation[1])
+        }
     }
 
     var verticalPosition: Float = 0.98f
         set(value) {
             field = value.coerceIn(0.1f, 1.0f)
+            lyricRegionSampler?.updateSamplingRect()
             invalidate()
         }
 
@@ -167,6 +254,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             cancelLyricAnimation()
             settleLyrics()
             resetMarquee()
+            updateLyricSampling()
             invalidate()
         }
 
@@ -519,7 +607,21 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         }
     }
 
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        lyricVisible = isVisible
+        updateLyricSampling()
+    }
+
     override fun onDetachedFromWindow() {
+        lyricRegionSampler?.let { sampler ->
+            removeOnAttachStateChangeListener(sampler)
+            removeOnLayoutChangeListener(sampler)
+            sampler.stopAndDestroy()
+        }
+        lyricRegionSampler = null
+        samplingLyrics = false
+        lyricVisible = false
         super.onDetachedFromWindow()
         
         fadeAnimator?.cancel()
@@ -802,6 +904,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         compactPaint.textSize = trackSize * density
         ellipsizedLyrics.evictAll()
         resetMarquee()
+        lyricRegionSampler?.updateSamplingRect()
         invalidate()
     }
 }
