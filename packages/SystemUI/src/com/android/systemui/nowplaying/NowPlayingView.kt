@@ -212,10 +212,13 @@ class NowPlayingView(
         val baseline = lyricBaseline()
         val textSize = trackPaint.textSize
         val gap = textSize * 1.12f
-        val horizontalInset = (width * (1f - MAX_WIDTH_RATIO) / 2f).roundToInt()
+        val contentWidth = width * MAX_WIDTH_RATIO
+        val centerX = horizontalCenter(contentWidth)
+        val left = (centerX - contentWidth / 2f).roundToInt().coerceIn(0, width)
+        val right = (centerX + contentWidth / 2f).roundToInt().coerceIn(0, width)
         val top = (baseline - gap + trackPaint.ascent()).roundToInt().coerceIn(0, height)
         val bottom = (baseline + gap + trackPaint.descent()).roundToInt().coerceIn(0, height)
-        return Rect(horizontalInset, top, width - horizontalInset, bottom).apply {
+        return Rect(left, top, right, bottom).apply {
             offset(lyricScreenLocation[0], lyricScreenLocation[1])
         }
     }
@@ -223,6 +226,15 @@ class NowPlayingView(
     var verticalPosition: Float = 0.98f
         set(value) {
             field = value.coerceIn(0.1f, 1.0f)
+            lyricRegionSampler?.updateSamplingRect()
+            invalidate()
+        }
+
+    var horizontalPosition: Float = 0.5f
+        set(value) {
+            val position = value.coerceIn(0f, 1f)
+            if (field == position) return
+            field = position
             lyricRegionSampler?.updateSamplingRect()
             invalidate()
         }
@@ -646,7 +658,6 @@ class NowPlayingView(
 
         if (!hasDisplayContent()) return
 
-        val centerX = width / 2f
         val yPosition = height * verticalPosition
 
         if (cachedWidth != width) {
@@ -656,6 +667,7 @@ class NowPlayingView(
             ellipsizedLyrics.evictAll()
         }
 
+        val centerX = horizontalCenter(cachedMaxWidth)
         if (lyricsMode) {
             drawLyricsStyle(canvas, centerX, lyricBaseline(), cachedMaxWidth)
         } else if (useCompactStyle) {
@@ -664,6 +676,9 @@ class NowPlayingView(
             drawNormalStyle(canvas, centerX, yPosition, cachedMaxWidth)
         }
     }
+
+    private fun horizontalCenter(contentWidth: Float): Float =
+        contentWidth / 2f + (width - contentWidth) * horizontalPosition
 
     private fun lyricBaseline(): Float {
         val gap = trackPaint.textSize * 1.12f
@@ -886,7 +901,7 @@ class NowPlayingView(
             canvas.drawText(truncatedArtist, centerX, artistY, artistPaint)
         }
 
-        val halfW = (maxWidth / 2f).coerceAtLeast(trackPaint.measureText(trackTitle) / 2f)
+        val halfW = maxWidth / 2f
         val bottomY = if (artistName.isNotEmpty())
             currentY + trackPaint.textSize + titleArtistGap + artistPaint.textSize
         else

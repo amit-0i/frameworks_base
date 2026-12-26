@@ -266,6 +266,7 @@ constructor(
             iconSizeDp = settings.iconSize
             useCompactStyle = settings.useCompactStyle
             verticalPosition = settings.verticalPosition
+            horizontalPosition = settings.horizontalPosition
             lyricsMode = settings.useLyricsMode
             updateTextSize(settings.trackTextSize, settings.artistTextSize)
             NowPlayingOverlayState.update {
