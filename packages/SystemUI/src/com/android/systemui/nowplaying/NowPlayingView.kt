@@ -25,6 +25,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Handler
@@ -35,9 +36,11 @@ import android.util.Log
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.isVisible
 import com.android.systemui.res.R
+import kotlin.math.roundToInt
 
 class NowPlayingView(context: Context) : FrameLayout(context) {
 
@@ -50,6 +53,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         private const val MARQUEE_DELAY_MS = 1500L
         private const val MARQUEE_GAP_MULTIPLIER = 3f
         private const val MAX_WIDTH_RATIO = 0.55f
+        private const val NEARBY_LYRIC_OPACITY = 0.72f
     }
 
     private val trackPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -64,9 +68,12 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         textAlign = Paint.Align.LEFT
     }
 
-    private val lyricSidePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val lyricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
+
+    private var activeLyricColor = Color.WHITE
+    private var nearbyLyricColor = Color.WHITE
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var marqueeStartRunnable: Runnable? = null
@@ -95,14 +102,22 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
 
     var textColor: Int = 0xFFFFFFFF.toInt()
         set(value) {
+            if (field == value && trackPaint.color == value) return
             field = value
             trackPaint.color = value
             artistPaint.color = value and 0x00FFFFFF or 0xB3000000.toInt()
             compactPaint.color = value
-            lyricSidePaint.color = value and 0x00FFFFFF or 0x66000000.toInt()
             updateIconTint()
             invalidate()
         }
+
+    internal fun setLyricColors(active: Int, nearby: Int) {
+        activeLyricColor = active
+        nearbyLyricColor = nearby
+        val shadow = if (ColorUtils.calculateLuminance(active) >= 0.18) Color.BLACK else Color.WHITE
+        lyricPaint.setShadowLayer(1.5f * resources.displayMetrics.density, 0f, 0f, shadow)
+        invalidate()
+    }
 
     var verticalPosition: Float = 0.98f
         set(value) {
@@ -244,7 +259,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         trackPaint.textSize = 14f * density
         artistPaint.textSize = 12f * density
         compactPaint.textSize = 14f * density
-        lyricSidePaint.textSize = 14f * density * 0.72f
+        lyricPaint.textSize = 14f * density * 0.72f
         textColor = 0xFFFFFFFF.toInt()
         updateFontFamily()
         updateIconSize()
@@ -259,14 +274,14 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             trackPaint.typeface = typeface
             artistPaint.typeface = typeface
             compactPaint.typeface = typeface
-            lyricSidePaint.typeface = typeface
+            lyricPaint.typeface = typeface
         } catch (e: Exception) {
             Log.e(TAG, "Error loading system font, using default", e)
             val typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             trackPaint.typeface = typeface
             artistPaint.typeface = typeface
             compactPaint.typeface = typeface
-            lyricSidePaint.typeface = typeface
+            lyricPaint.typeface = typeface
         }
     }
 
@@ -506,8 +521,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
     private fun drawLyricsStyle(canvas: Canvas, centerX: Float, yPosition: Float, maxWidth: Float) {
         val mainSize = trackPaint.textSize
         val gap = mainSize * 1.12f
-        val paint = lyricSidePaint
-        val originalAlpha = paint.alpha
+        val paint = lyricPaint
         for (offset in -2..1) {
             val line = lyricLines.getOrNull(lyricIndex + offset)?.text ?: continue
             val row = offset + 1f - lyricAnimProgress
@@ -516,11 +530,12 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             val opacity = (2f - distance).coerceIn(0f, 1f)
             if (opacity == 0f) continue
             paint.textSize = mainSize * (0.72f + 0.28f * emphasis)
-            paint.alpha = ((originalAlpha + (trackPaint.alpha - originalAlpha) * emphasis) * opacity).toInt()
+            paint.color = ColorUtils.blendARGB(nearbyLyricColor, activeLyricColor, emphasis)
+            val lineOpacity = NEARBY_LYRIC_OPACITY + (1f - NEARBY_LYRIC_OPACITY) * emphasis
+            paint.alpha = (paint.alpha * lineOpacity * opacity).roundToInt()
             val text = TextUtils.ellipsize(line, paint, maxWidth, TextUtils.TruncateAt.END)
             canvas.drawText(text, 0, text.length, centerX, yPosition + row * gap, paint)
         }
-        paint.alpha = originalAlpha
         contentLeft = centerX - maxWidth / 2f
         contentRight = centerX + maxWidth / 2f
         contentTop = yPosition - gap - mainSize
@@ -677,7 +692,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         trackPaint.textSize = trackSize * density
         artistPaint.textSize = artistSize * density
         compactPaint.textSize = trackSize * density
-        lyricSidePaint.textSize = trackSize * density * 0.72f
+        lyricPaint.textSize = trackSize * density * 0.72f
         resetMarquee()
         invalidate()
     }

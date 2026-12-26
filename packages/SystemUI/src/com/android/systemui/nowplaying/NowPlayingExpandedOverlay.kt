@@ -41,6 +41,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
@@ -331,13 +332,18 @@ private fun NowPlayingMediaCard(
     val onAccent = OnAccentColor
     val tonalBg = TonalSurface
     val onTonal = OnTonalSurface
-    val cardBg = CardBg
-    val border = CardBorderBrush
-    val onCard = OnCardPrimary
-    val onCardSub = OnCardSecondary
 
     var showLyrics by remember(state.track, state.artist, state.packageName) { mutableStateOf(false) }
     val hasLyrics = state.syncedLyrics.isNotEmpty() || state.plainLyrics.isNotBlank()
+    val lyricsScheme = state.lyricsArtworkScheme.takeIf { showLyrics && hasLyrics }
+    val cardBg = lyricsScheme?.let { Color(it.surfaceContainerHigh) } ?: CardBg
+    val border = lyricsScheme?.let {
+        val outline = Color(it.outlineVariant)
+        Brush.verticalGradient(listOf(outline, outline.copy(alpha = 0.25f)))
+    } ?: CardBorderBrush
+    val onCard = lyricsScheme?.let { Color(it.onSurface) } ?: OnCardPrimary
+    val onCardSub = lyricsScheme?.let { Color(it.onSurfaceVariant) } ?: OnCardSecondary
+    val lyricAccent = lyricsScheme?.let { Color(it.primary) } ?: accent
     var showVolumeSlider by remember { mutableStateOf(false) }
 
     Surface(
@@ -378,17 +384,14 @@ private fun NowPlayingMediaCard(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(ShapeIcon)
-                                .then(
-                                    Modifier.run {
-                                        val bg = AccentContainer
-                                        background(bg)
-                                    }
+                                .background(
+                                    lyricsScheme?.let { Color(it.primaryContainer) } ?: AccentContainer
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 Icons.Filled.MusicNote, null,
-                                tint = accent,
+                                tint = lyricsScheme?.let { Color(it.onPrimaryContainer) } ?: accent,
                                 modifier = Modifier.size(36.dp),
                             )
                         }
@@ -417,7 +420,10 @@ private fun NowPlayingMediaCard(
             }
 
             if (hasLyrics) {
-                TextButton(onClick = { showLyrics = !showLyrics }) {
+                TextButton(
+                    onClick = { showLyrics = !showLyrics },
+                    colors = ButtonDefaults.textButtonColors(contentColor = lyricAccent),
+                ) {
                     Text(stringResource(if (showLyrics) R.string.now_playing_hide_lyrics else R.string.now_playing_lyrics))
                 }
             }
@@ -437,7 +443,7 @@ private fun NowPlayingMediaCard(
                         items(state.syncedLyrics.size) { index ->
                             Text(
                                 state.syncedLyrics[index].text,
-                                color = if (index == state.lyricIndex) accent else onCardSub,
+                                color = if (index == state.lyricIndex) lyricAccent else onCardSub,
                                 style = if (index == state.lyricIndex) MaterialTheme.typography.titleMedium
                                     else MaterialTheme.typography.bodyMedium,
                             )

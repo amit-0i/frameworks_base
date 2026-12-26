@@ -394,10 +394,8 @@ internal constructor(
         if (artworkChanged) {
             mediaSessionManager.onAlbumArtChanged(lockscreenDrawable)
         }
-        // Pulse, clock styles and Now Playing also need colors when the legacy panel is absent.
-        if (artworkChanged || colorChanged) {
-            mediaColor?.let { mediaSessionManager.onMediaColorsChanged(it) }
-        }
+        // Now Playing associates each color update with the current artwork source.
+        mediaColor?.let { mediaSessionManager.onMediaColorsChanged(it) }
     }
 
     /** Returns an independent drawable so lockscreen processing cannot mutate Compose state. */

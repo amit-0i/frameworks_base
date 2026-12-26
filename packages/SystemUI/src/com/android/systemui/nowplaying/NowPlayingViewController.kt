@@ -25,17 +25,19 @@ import android.media.session.PlaybackState
 import android.util.Log
 import android.view.WindowManager
 import android.widget.FrameLayout
-import androidx.palette.graphics.Palette
 import com.android.settingslib.Utils
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarKeyguardExpansion
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.media.MediaSessionManager as SystemUIMediaSessionManager
+import com.android.systemui.media.controls.shared.artworkColorSchemeFromSeed
+import com.android.systemui.media.controls.shared.extractArtworkColorScheme
 import com.android.systemui.res.R
-import com.android.systemui.util.ScrimUtils
 import com.android.systemui.statusbar.phone.LyricsFetcher
+import com.android.systemui.util.ScrimUtils
+import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme
+import javax.inject.Inject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import javax.inject.Inject
 
 @SysUISingleton
 class NowPlayingViewController
@@ -57,6 +59,7 @@ constructor(
     private var activeController: MediaController? = null
     private var bouncerShowingOrKeyguardDismissing = false
     private var currentTrackTitle: String = ""
+    private var currentArtworkTitle: String = ""
     private var currentArtist: String = ""
     private var currentPackageName: String = ""
     private var isPlaying: Boolean = false
@@ -110,15 +113,28 @@ constructor(
         }
     }
 
-    private var currentAlbumArtColor: Int? = null
-    private var sharedMediaColor: Int? = null
+    private var currentAlbumArt: Bitmap? = null
+    private var currentArtworkScheme: DynamicScheme? = null
     private var albumArtColorJob: Job? = null
+    private var sharedArtworkSource: SystemUIMediaSessionManager.ArtworkSource? = null
+    private var sharedArtworkScheme: DynamicScheme? = null
 
     private val mediaColorListener = object : SystemUIMediaSessionManager.MediaDataListener {
+        override fun onArtworkSourceChanged(source: SystemUIMediaSessionManager.ArtworkSource?) {
+            scope.launch {
+                if (sharedArtworkSource != source) {
+                    sharedArtworkSource = source
+                    sharedArtworkScheme = null
+                    applyTextColors()
+                }
+            }
+        }
+
         override fun onMediaColorsChanged(color: Int) {
             scope.launch {
-                sharedMediaColor = color
-                updateAlbumArtColor()
+                sharedArtworkScheme =
+                    if (color != Color.TRANSPARENT) artworkColorSchemeFromSeed(color) else null
+                applyTextColors()
             }
         }
     }
@@ -230,8 +246,6 @@ constructor(
     }
 
     private fun updateViewWithSettings(settings: NowPlayingSettings) {
-        val textColor = resolveTextColor(settings)
-        
         if ((!settings.isEnabled || !settings.tapToExpand) && NowPlayingOverlayState.isOverlayOpen.value) {
             expandedOverlay.hide()
         }
@@ -245,7 +259,6 @@ constructor(
         }
 
         nowPlayingView.apply {
-            this.textColor = textColor
             iconStyle = settings.iconStyle
             iconSizeDp = settings.iconSize
             useCompactStyle = settings.useCompactStyle
@@ -256,7 +269,8 @@ constructor(
                 copy(seekBarStyle = settings.seekBarStyle)
             }
         }
-        
+
+        updateArtworkColors()
         updateState()
     }
 
@@ -312,6 +326,8 @@ constructor(
 
     private fun updateMetadata(metadata: MediaMetadata?) {
         currentTrackTitle = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+        currentArtworkTitle = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?.takeIf { it.isNotBlank() } ?: currentTrackTitle
         currentArtist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""
@@ -320,26 +336,15 @@ constructor(
         nowPlayingView.trackTitle = currentTrackTitle
         nowPlayingView.artistName = currentArtist
 
-        val albumArt: Bitmap? = run {
-            val meta = metadata ?: return@run null
-            meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        }
+        val albumArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val thumbnail = albumArt ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
-        albumArtColorJob?.cancel()
-        albumArtColorJob = null
-        currentAlbumArtColor = null
-        // The shared pipeline also resolves artwork from notifications and URIs, which may not
-        // be present as a bitmap in this session's metadata.
-        if (activeController == null) sharedMediaColor = null
-        updateAlbumArtColor()
-        if (albumArt != null) {
-            albumArtColorJob = scope.launch {
-                val extracted = withContext(Dispatchers.Default) { extractAlbumArtColor(albumArt) }
-                currentAlbumArtColor = extracted
-                updateAlbumArtColor()
-            }
+        if (currentAlbumArt !== albumArt) {
+            albumArtColorJob?.cancel()
+            albumArtColorJob = null
+            currentArtworkScheme = null
+            currentAlbumArt = albumArt
         }
 
         NowPlayingOverlayState.update {
@@ -349,46 +354,52 @@ constructor(
                 track = currentTrackTitle,
                 artist = currentArtist,
                 packageName = currentPackageName,
-                albumArt = albumArt,
+                albumArt = thumbnail,
                 seekBarStyle = currentSettings.seekBarStyle,
             )
         }
-        
+
+        updateArtworkColors()
         updateState()
     }
 
-    private fun resolveTextColor(settings: NowPlayingSettings): Int =
-        when (settings.colorMode) {
-            NowPlayingSettingsRepository.COLOR_MODE_ACCENT ->
-                Utils.getColorAccentDefaultColor(context)
-            NowPlayingSettingsRepository.COLOR_MODE_ALBUM ->
-                (currentAlbumArtColor ?: sharedMediaColor)?.let { boostSaturation(it) }
-                    ?: 0xFFFFFFFF.toInt()
-            NowPlayingSettingsRepository.COLOR_MODE_CUSTOM -> settings.customColor
-            else -> 0xFFFFFFFF.toInt()
+    private fun updateArtworkColors() {
+        val artwork = currentAlbumArt
+        if (artwork != null && albumArtColorJob == null && currentSettings.isEnabled &&
+            currentSettings.colorMode == NowPlayingSettingsRepository.COLOR_MODE_ALBUM
+        ) {
+            albumArtColorJob = scope.launch {
+                currentArtworkScheme = withContext(Dispatchers.Default) {
+                    extractArtworkColorScheme(artwork)
+                }
+                applyTextColors()
+            }
         }
-
-    private fun updateAlbumArtColor() {
-        val color = currentAlbumArtColor ?: sharedMediaColor
-        NowPlayingOverlayState.update { copy(albumArtColor = color) }
-        nowPlayingView.textColor = resolveTextColor(currentSettings)
+        applyTextColors()
     }
 
-    private fun extractAlbumArtColor(bitmap: Bitmap): Int? {
-        if (bitmap.isRecycled) return null
-        val palette = Palette.from(bitmap).generate()
-        val swatch = palette.vibrantSwatch
-            ?: palette.lightVibrantSwatch
-            ?: palette.dominantSwatch
-            ?: return null
-        return swatch.rgb
-    }
-
-    private fun boostSaturation(color: Int, amount: Float = 0.20f): Int {
-        val hsv = FloatArray(3)
-        Color.colorToHSV(color, hsv)
-        hsv[1] = (hsv[1] + amount).coerceAtMost(1.0f)
-        return Color.HSVToColor(hsv)
+    private fun applyTextColors() {
+        val colorMode = currentSettings.colorMode
+        val artworkScheme =
+            if (colorMode == NowPlayingSettingsRepository.COLOR_MODE_ALBUM) {
+                currentArtworkScheme ?: sharedArtworkScheme.takeIf {
+                    val source = sharedArtworkSource
+                    source != null && source.packageName == currentPackageName &&
+                        source.title == currentArtworkTitle &&
+                        (currentArtist.isBlank() || source.artist.isBlank() || source.artist == currentArtist)
+                }
+            } else {
+                null
+            }
+        val color = when (colorMode) {
+            NowPlayingSettingsRepository.COLOR_MODE_ACCENT -> Utils.getColorAccentDefaultColor(context)
+            NowPlayingSettingsRepository.COLOR_MODE_ALBUM -> artworkScheme?.primary ?: Color.WHITE
+            NowPlayingSettingsRepository.COLOR_MODE_CUSTOM -> currentSettings.customColor
+            else -> Color.WHITE
+        }
+        nowPlayingView.textColor = color
+        nowPlayingView.setLyricColors(color, artworkScheme?.onSurfaceVariant ?: color)
+        NowPlayingOverlayState.update { copy(lyricsArtworkScheme = artworkScheme) }
     }
 
     private fun updatePlaybackState(state: PlaybackState?) {

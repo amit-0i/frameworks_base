@@ -18,6 +18,7 @@ package com.android.systemui.nowplaying
 import android.graphics.Bitmap
 import android.media.session.MediaController
 import com.android.systemui.statusbar.phone.LyricsFetcher
+import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +39,7 @@ data class NowPlayingMediaState(
     val playbackSpeed: Float = 1f,
     val positionUpdateTime: Long = 0L,
     val packageName: String = "",
-    val albumArtColor: Int? = null,
+    val lyricsArtworkScheme: DynamicScheme? = null,
     val outputDeviceName: String = "",
     val albumArt: Bitmap? = null,
     val seekBarStyle: MediaSeekBarStyle = MediaSeekBarStyle.DEFAULT,
