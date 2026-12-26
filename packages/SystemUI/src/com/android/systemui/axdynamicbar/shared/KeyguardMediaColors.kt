@@ -57,12 +57,9 @@ internal fun rememberKeyguardMediaColors(artwork: Drawable?): ColorScheme {
                 secondaryContainer = Color(it.secondaryContainer),
                 onSecondaryContainer = Color(it.onSecondaryContainer),
                 tertiary = Color(it.tertiary),
-                surface = Color(it.surface),
                 onSurface = Color(it.onSurface),
                 onSurfaceVariant = Color(it.onSurfaceVariant),
-                surfaceContainerHigh = Color(it.surfaceContainerHigh),
                 outline = Color(it.outline),
-                outlineVariant = Color(it.outlineVariant),
             )
         } ?: fallback
     }

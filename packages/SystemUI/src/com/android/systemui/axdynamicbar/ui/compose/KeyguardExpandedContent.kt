@@ -284,8 +284,8 @@ private fun KeyguardMediaPanel(
             .padding(horizontal = SpaceSection, vertical = SpaceLg)
             .heightIn(max = KeyguardMediaMaxHeight)
             .clip(ShapeXl)
-            .background(colors.surface)
-            .border(1.dp, colors.outlineVariant, ShapeXl)
+            .background(CardBg)
+            .border(1.dp, CardBorderBrush, ShapeXl)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -316,19 +316,29 @@ private fun KeyguardMediaPanel(
                             .blur(32.dp),
                         contentScale = ContentScale.Crop,
                     )
+                } else {
+                    Box(
+                        Modifier.matchParentSize().background(
+                            Brush.verticalGradient(
+                                listOf(colors.primary.copy(alpha = AlphaFaint), CardBg)
+                            )
+                        )
+                    )
                 }
+
+                Box(
+                    Modifier.matchParentSize().background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.30f),
+                            0.45f to Color.Black.copy(alpha = 0.55f),
+                            1f to Color.Black.copy(alpha = 0.88f),
+                        )
+                    )
+                )
+
+                Box(Modifier.matchParentSize().background(colors.primary.copy(alpha = 0.08f)))
             }
         }
-
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to colors.surface.copy(alpha = 0.42f),
-                    0.40f to colors.surface.copy(alpha = 0.88f),
-                    1f to colors.surface,
-                )
-            )
-        )
 
         Column(
             modifier = Modifier
@@ -432,9 +442,9 @@ private fun KeyguardMediaPanel(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, colors.outlineVariant, ShapeCard),
+                        .border(1.dp, CardBorderBrush, ShapeCard),
                     shape = ShapeCard,
-                    color = colors.surfaceContainerHigh,
+                    color = Color.Black.copy(alpha = 0.22f),
                 ) {
                     Column(
                         modifier = Modifier
@@ -572,7 +582,7 @@ private fun KeyguardMediaPanel(
                                     .size(SizeButtonLg)
                                     .squishAnimation(playPauseToggleCount),
                                 shape = CircleShape,
-                                color = colors.primary,
+                                color = colors.primary.copy(alpha = 0.82f),
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,

@@ -801,7 +801,7 @@ private fun KeyguardChipBody(
                     },
                     modifier = Modifier.size(MusicPlayPauseSize),
                     shape = CircleShape,
-                    color = mediaColors.primary,
+                    color = mediaColors.primary.copy(alpha = 0.82f),
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(MusicPlayPauseSize)) {
                         Icon(
