@@ -18,12 +18,16 @@ package com.android.systemui.statusbar.policy.networkspeed
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.Surface
+import android.view.SurfaceControl
 import android.view.View
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -60,7 +64,6 @@ class NetworkSpeedView @JvmOverloads constructor(
     private lateinit var speedText: LinearLayout
     private lateinit var dotView: StatusBarIconView
     private var slot: String = NetworkSpeedController.SLOT_NETWORK_SPEED
-    private var speed: Long = 0L
     private var iconTint: Int = -1
     private var isStaticDrawableColor: Boolean = false
     private var visibleState: Int = 0
@@ -90,19 +93,42 @@ class NetworkSpeedView @JvmOverloads constructor(
         addView(dotView, layoutParams)
     }
 
-    private fun updateNetworkSpeed(parts: List<String>) {
-        if (parts.size < 2) return
-        speedNumber?.text = parts[0]
-        speedUnit?.text = parts[1]
-        contentDescription = parts.joinToString(" ")
-    }
-
-    private fun speedChanged(newSpeed: Long) {
+    private fun speedChanged(newSpeed: Long, textOnly: Boolean) {
         if (newSpeed < 0) return
 
-        speed = newSpeed
-        val formatted = formatSpeed(speed)
-        updateNetworkSpeed(formatted.split(":"))
+        val numberView = speedNumber ?: return
+        val unitView = speedUnit ?: return
+        val parts = formatSpeed(newSpeed).split(':', limit = 2)
+        if (parts.size != 2) return
+        val (number, unit) = parts
+        val numberChanged = !TextUtils.equals(numberView.text, number)
+        val unitChanged = !TextUtils.equals(unitView.text, unit)
+        if (!numberChanged && !unitChanged) return
+
+        if (textOnly && numberView.isShown) {
+            markStatusBarDrawWithoutRefreshRateVote()
+        }
+        if (numberChanged) numberView.text = number
+        if (unitChanged) unitView.text = unit
+        contentDescription = "$number $unit"
+    }
+
+    private fun markStatusBarDrawWithoutRefreshRateVote() {
+        val root = rootView
+        val params = root.layoutParams as? WindowManager.LayoutParams
+        if (params?.type != WindowManager.LayoutParams.TYPE_STATUS_BAR ||
+            root.isDirty || root.isLayoutRequested) return
+
+        val viewRoot = viewRootImpl ?: return
+        if (!viewRoot.isHardwareEnabled) return
+        val surface = viewRoot.surfaceControl
+        if (!surface.isValid) return
+
+        // SurfaceFlinger checks the vote on the transaction carrying the buffer.
+        SurfaceControl.Transaction().use { transaction ->
+            transaction.setFrameRate(surface, 0f, Surface.FRAME_RATE_COMPATIBILITY_NO_VOTE)
+            viewRoot.applyTransactionOnDraw(transaction)
+        }
     }
 
     private fun formatSpeed(speed: Long): String {
@@ -258,14 +284,16 @@ class NetworkSpeedView @JvmOverloads constructor(
             return
         }
 
-        if (state == null || state?.singleLine != newState.singleLine) {
+        val previous = state
+        val sameLayout = previous?.singleLine == newState.singleLine
+        if (!sameLayout) {
             updateTextLayout(newState.singleLine)
         }
         state = newState.copy()
         updateVisibility()
 
         if (newState.isVisible()) {
-            speedChanged(newState.getSpeedText())
+            speedChanged(newState.getSpeedText(), sameLayout && previous?.isVisible() == true)
         }
     }
 
